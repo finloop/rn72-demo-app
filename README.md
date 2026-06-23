@@ -1,3 +1,45 @@
+# ReanimatedDemoApp
+
+A React Native (0.72.17) demo app showcasing [`react-native-reanimated`](https://docs.swmansion.com/react-native-reanimated/) **3.5.4** (spring, timing, and looping/color-interpolation animations). It is built and run on the **New Architecture** (Fabric + TurboModules).
+
+## Build & Run (iOS, New Architecture)
+
+> Requires Node 16+, Ruby/Bundler, CocoaPods, and Xcode with an iOS simulator.
+
+```bash
+# 1. Install JS dependencies
+npm install
+
+# 2. Install Ruby gems (CocoaPods) — first time only
+cd ios && bundle install && cd ..
+
+# 3. Install pods with the New Architecture enabled
+cd ios && RCT_NEW_ARCH_ENABLED=1 bundle exec pod install && cd ..
+
+# 4. Build, install, and launch on the iOS simulator (New Architecture)
+RCT_NEW_ARCH_ENABLED=1 npm run ios
+```
+
+Metro starts automatically with `npm run ios`. If you change `babel.config.js`
+(e.g. the Reanimated plugin) or hit a `[Reanimated] 'valueUnpacker' is not a worklet`
+error, restart Metro with a cleared cache:
+
+```bash
+npx react-native start --reset-cache
+```
+
+### Notes specific to this project
+
+- **Reanimated Babel plugin**: `react-native-reanimated/plugin` is added in `babel.config.js`
+  and **must remain the last plugin** in the list.
+- **Xcode 15+/26 build fix**: `ios/Podfile` has a `post_install` hook that suppresses the
+  `-Wdeprecated-literal-operator` error coming from Yoga's `YGValue.h`; without it the Pods
+  build fails under newer Clang.
+- Always pass `RCT_NEW_ARCH_ENABLED=1` to both `pod install` and `npm run ios` so the native
+  build and the app run on the New Architecture.
+
+---
+
 This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
 
 # Getting Started
