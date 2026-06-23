@@ -31,16 +31,26 @@ function startRotater(intervalMs = 1000) {
 
 // ------- The minimal leaking block ------------------------------------------
 
+// APP-LEVEL FIX: isolate the animated view in a React.memo child with no
+// changing props. The parent still re-renders every tick, but React skips
+// re-rendering this child -> its componentDidUpdate never fires -> no per-render
+// viewDescriptors.add -> no Shareable churn -> no leak.
+const AnimatedBox = React.memo(function AnimatedBox() {
+    const sv = useSharedValue(1);
+    const aStyle = useAnimatedStyle(() => ({ opacity: sv.value }));
+    return (
+        <Reanimated.View style={aStyle}>
+            <Text style={styles.text}>anim</Text>
+        </Reanimated.View>
+    );
+});
+
 function MinimalOneAnimStyleFastTickBlock() {
     const [tick, setTick] = React.useState(0);
-    const sv = useSharedValue(1);
-    // Idiomatic Reanimated 3 — no dependency array. The Babel plugin
-    // auto-tracks shared value reads inside the worklet.
-    const aStyle = useAnimatedStyle(() => ({ opacity: sv.value }));
 
     React.useEffect(() => {
         startRotater(1000);
-        // Bump local state on every store tick so the component re-renders.
+        // Parent still re-renders every store tick...
         const unsubscribe = useProbeStore.subscribe(
             (s) => s.pageIndex,
             () => setTick((t) => t + 1),
@@ -51,9 +61,11 @@ function MinimalOneAnimStyleFastTickBlock() {
     }, []);
 
     return (
-        <Reanimated.View style={aStyle}>
+        <>
+            {/* ...but the memoized AnimatedBox is insulated from those re-renders. */}
             <Text style={styles.text}>tick: {tick}</Text>
-        </Reanimated.View>
+            <AnimatedBox />
+        </>
     );
 }
 
