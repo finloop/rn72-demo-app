@@ -1,0 +1,101 @@
+diff --git a/node_modules/react-native-reanimated/src/createAnimatedComponent/createAnimatedComponent.tsx b/node_modules/react-native-reanimated/src/createAnimatedComponent/createAnimatedComponent.tsx
+index e4192ae..e90de2c 100644
+--- a/node_modules/react-native-reanimated/src/createAnimatedComponent/createAnimatedComponent.tsx
++++ b/node_modules/react-native-reanimated/src/createAnimatedComponent/createAnimatedComponent.tsx
+@@ -396,6 +396,14 @@ export default function createAnimatedComponent(
+ 
+       this._viewTag = viewTag as number;
+ 
++      const newStyles = new Set<StyleProps>(styles);
++
++      // A style is "attached" when this view's tag is already present in its
++      // ViewDescriptorsSet. Backported from reanimated commit 53c663950
++      // (PR #8336, shipped in 3.19.2) to stop the per-render Shareable leak.
++      const isStyleAttached = (style: StyleProps) =>
++        style.viewDescriptors.has(viewTag);
++
+       // remove old styles
+       if (prevStyles) {
+         // in most of the cases, views have only a single animated style and it remains unchanged
+@@ -404,20 +412,34 @@ export default function createAnimatedComponent(
+           prevStyles.length === 1 &&
+           isSameAnimatedStyle(styles[0], prevStyles[0]);
+ 
+-        if (!hasOneSameStyle) {
+-          // otherwise, remove each style that is not present in new styles
+-          for (const prevStyle of prevStyles) {
+-            const isPresent = styles.some((style) =>
+-              isSameAnimatedStyle(style, prevStyle)
+-            );
+-            if (!isPresent) {
+-              prevStyle.viewDescriptors.remove(viewTag);
++        if (hasOneSameStyle && isStyleAttached(prevStyles[0])) {
++          // single, unchanged style already attached to this view: nothing to
++          // re-add, so bail before the viewDescriptors.add() below. THIS is the
++          // fix — previously .add() ran on every re-render, and each call spawned
++          // a fresh worklet -> makeShareableClone cache miss -> leaked Shareable.
++          return;
++        }
++
++        // otherwise, remove each style that is not present in new styles
++        for (const prevStyle of prevStyles) {
++          const isPresent = styles.some((style) => {
++            if (
++              isSameAnimatedStyle(style, prevStyle) &&
++              isStyleAttached(prevStyle)
++            ) {
++              // already attached and unchanged — keep it, don't re-add below
++              newStyles.delete(style);
++              return true;
+             }
++            return false;
++          });
++          if (!isPresent) {
++            prevStyle.viewDescriptors.remove(viewTag);
+           }
+         }
+       }
+ 
+-      styles.forEach((style) => {
++      newStyles.forEach((style) => {
+         style.viewDescriptors.add({
+           tag: viewTag,
+           name: viewName,
+diff --git a/node_modules/react-native-reanimated/src/reanimated2/ViewDescriptorsSet.ts b/node_modules/react-native-reanimated/src/reanimated2/ViewDescriptorsSet.ts
+index f8add94..d924ec5 100644
+--- a/node_modules/react-native-reanimated/src/reanimated2/ViewDescriptorsSet.ts
++++ b/node_modules/react-native-reanimated/src/reanimated2/ViewDescriptorsSet.ts
+@@ -13,13 +13,16 @@ export interface ViewDescriptorsSet {
+   sharableViewDescriptors: SharedValue<Descriptor[]>;
+   add: (item: Descriptor) => void;
+   remove: (viewTag: number) => void;
++  has: (viewTag: number) => boolean;
+ }
+ 
+ export function makeViewDescriptorsSet(): ViewDescriptorsSet {
+   const sharableViewDescriptors = makeMutable<Descriptor[]>([]);
++  const viewTags = new Set<number>();
+   const data: ViewDescriptorsSet = {
+     sharableViewDescriptors,
+     add: (item: Descriptor) => {
++      viewTags.add(item.tag as number);
+       sharableViewDescriptors.modify((descriptors: Descriptor[]) => {
+         'worklet';
+         const index = descriptors.findIndex(
+@@ -35,6 +38,7 @@ export function makeViewDescriptorsSet(): ViewDescriptorsSet {
+     },
+ 
+     remove: (viewTag: number) => {
++      viewTags.delete(viewTag);
+       sharableViewDescriptors.modify((descriptors: Descriptor[]) => {
+         'worklet';
+         const index = descriptors.findIndex(
+@@ -46,6 +50,8 @@ export function makeViewDescriptorsSet(): ViewDescriptorsSet {
+         return descriptors;
+       });
+     },
++
++    has: (viewTag: number) => viewTags.has(viewTag),
+   };
+   return data;
+ }

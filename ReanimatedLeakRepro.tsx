@@ -18,9 +18,13 @@ const useProbeStore = create<ProbeStore>()(
     })),
 );
 
+// Fast tick (20 Hz) so the per-render Shareable leak accumulates quickly —
+// at 1 Hz it takes 5-10 min to see; at 50 ms it shows in well under a minute.
+const TICK_INTERVAL_MS = 50;
+
 // Ticks the store once every `intervalMs`. Started lazily on first mount.
 let rotaterStarted = false;
-function startRotater(intervalMs = 1000) {
+function startRotater(intervalMs = TICK_INTERVAL_MS) {
     if (rotaterStarted) return;
     rotaterStarted = true;
     setInterval(() => {
@@ -39,7 +43,7 @@ function MinimalOneAnimStyleFastTickBlock() {
     const aStyle = useAnimatedStyle(() => ({ opacity: sv.value }));
 
     React.useEffect(() => {
-        startRotater(1000);
+        startRotater(TICK_INTERVAL_MS);
         // Bump local state on every store tick so the component re-renders.
         const unsubscribe = useProbeStore.subscribe(
             (s) => s.pageIndex,
